@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Éditeur de Tableau Excel</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;700;800&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0d0d0d; --surface: #161616; --surface2: #1e1e1e;
+    --border: #2a2a2a; --accent: #c8f135; --accent2: #f1c835;
+    --text: #f0f0f0; --muted: #666; --danger: #ff4d4d;
+  }
+  body { font-family: 'Syne', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; }
+
+  header {
+    padding: 1.5rem 3rem; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--surface);
+  }
+  header h1 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.04em; }
+  header h1 span { color: var(--accent); }
+  .header-right { display: flex; align-items: center; gap: 1rem; }
+  .badge {
+    font-family: 'DM Mono', monospace; font-size: 0.7rem;
+    background: var(--border); color: var(--muted);
+    padding: 4px 10px; border-radius: 20px; letter-spacing: 0.1em;
+  }
+  .save-indicator {
+    font-family: 'DM Mono', monospace; font-size: 0.72rem;
+    opacity: 0; transition: opacity 0.4s, color 0.3s;
+  }
+  .save-indicator.saving { color: var(--accent2); opacity: 1; }
+  .save-indicator.saved  { color: var(--accent);  opacity: 1; }
+  .save-indicator.error  { color: var(--danger);   opacity: 1; }
+
+  .toolbar {
+    padding: 1rem 3rem; display: flex; gap: 0.75rem; flex-wrap: wrap;
+    border-bottom: 1px solid var(--border); background: var(--surface2); align-items: center;
+  }
+  .toolbar-label { font-size: 0.7rem; font-family: 'DM Mono', monospace; color: var(--muted); text-transform: uppercase; letter-spacing: 0.12em; margin-right: 0.25rem; }
+  .sep { width: 1px; background: var(--border); height: 28px; margin: 0 4px; }
+
+  button {
+    font-family: 'Syne', sans-serif; font-size: 0.82rem; font-weight: 600;
+    border: none; cursor: pointer; border-radius: 6px; padding: 8px 16px;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: all 0.15s ease; letter-spacing: 0.01em;
+  }
+  .btn-primary   { background: var(--accent); color: #0d0d0d; }
+  .btn-primary:hover   { background: #d9ff3a; transform: translateY(-1px); }
+  .btn-secondary { background: var(--accent2); color: #0d0d0d; }
+  .btn-secondary:hover { background: #ffd84a; transform: translateY(-1px); }
+  .btn-danger    { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+  .btn-danger:hover    { background: var(--danger); color: white; }
+  .btn-export    { background: #1a472a; color: #6fcf97; border: 1px solid #2d6a4f; margin-left: auto; }
+  .btn-export:hover    { background: #2d6a4f; }
+  .btn-admin     { background: #1a1a2e; color: #818cf8; border: 1px solid #3730a3; }
+  .btn-admin:hover     { background: #2d2d5e; }
+  .btn-muted     { background: transparent; color: var(--muted); border: 1px solid var(--border); font-size: 0.75rem; }
+  .btn-muted:hover     { color: var(--text); border-color: var(--muted); }
+
+  .table-wrapper { flex: 1; padding: 2rem 3rem; overflow-x: auto; }
+  .table-container { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: inline-block; min-width: 100%; }
+  table { border-collapse: collapse; width: 100%; font-family: 'DM Mono', monospace; font-size: 0.84rem; }
+  th {
+    background: #1c1c1c; color: var(--accent); font-family: 'Syne', sans-serif;
+    font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+    padding: 14px 20px; border-bottom: 2px solid var(--accent);
+    border-right: 1px solid var(--border); position: relative; white-space: nowrap;
+  }
+  th:last-child { border-right: none; }
+  th input.col-edit {
+    background: transparent; border: none; color: var(--accent);
+    font-family: 'Syne', sans-serif; font-size: 0.75rem; font-weight: 700;
+    letter-spacing: 0.1em; text-transform: uppercase; outline: none;
+  }
+  th .del-col { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.9rem; padding: 0 2px; transition: color 0.1s; }
+  th .del-col:hover { color: var(--danger); }
+  td { padding: 0; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); position: relative; }
+  td:last-child { border-right: none; }
+  tr:last-child td { border-bottom: none; }
+  td input.cell-input {
+    width: 100%; background: transparent; border: none; color: var(--text);
+    font-family: 'DM Mono', monospace; font-size: 0.84rem;
+    padding: 12px 20px; outline: none; transition: background 0.1s;
+  }
+  td input.cell-input:focus { background: rgba(200,241,53,0.05); }
+  tr:hover td input.cell-input { background: rgba(255,255,255,0.02); }
+  td .del-row { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: none; border: none; color: transparent; cursor: pointer; font-size: 1rem; padding: 2px 4px; transition: color 0.15s; }
+  tr:hover td:last-child .del-row { color: var(--muted); }
+  tr:hover td:last-child .del-row:hover { color: var(--danger); }
+
+  .statusbar {
+    padding: 0.6rem 3rem; border-top: 1px solid var(--border);
+    font-family: 'DM Mono', monospace; font-size: 0.72rem; color: var(--muted);
+    display: flex; gap: 1.5rem; background: var(--surface); align-items: center; flex-wrap: wrap;
+  }
+  .statusbar span { color: var(--text); }
+  .status-server { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); display: inline-block; transition: background 0.3s; }
+  .dot.online { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+  .dot.offline { background: var(--danger); }
+
+  /* ─── MODAL ─── */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100; opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  }
+  .modal-overlay.show { opacity: 1; pointer-events: all; }
+  .modal {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 2rem; width: 90%; max-width: 420px;
+    transform: translateY(12px); transition: transform 0.2s;
+  }
+  .modal-overlay.show .modal { transform: translateY(0); }
+  .modal h3 { font-size: 1.1rem; font-weight: 700; margin-bottom: 0.4rem; }
+  .modal p  { color: var(--muted); font-size: 0.84rem; line-height: 1.6; margin-bottom: 1.25rem; }
+  .modal-actions { display: flex; gap: 0.75rem; justify-content: flex-end; }
+  .field-label { font-size: 0.72rem; font-family: 'DM Mono', monospace; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 6px; display: block; }
+  .field-input {
+    width: 100%; background: var(--bg); border: 1px solid var(--border);
+    color: var(--text); font-family: 'DM Mono', monospace; font-size: 0.9rem;
+    padding: 10px 14px; border-radius: 8px; outline: none; margin-bottom: 1rem;
+    transition: border-color 0.15s;
+  }
+  .field-input:focus { border-color: var(--accent); }
+  .login-error { color: var(--danger); font-size: 0.8rem; font-family: 'DM Mono', monospace; margin-top: -0.5rem; margin-bottom: 0.75rem; display: none; }
+
+  /* ─── PANEL ADMIN ─── */
+  .admin-panel {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+    z-index: 200; display: flex; flex-direction: column;
+    opacity: 0; pointer-events: none; transition: opacity 0.25s;
+  }
+  .admin-panel.show { opacity: 1; pointer-events: all; }
+  .admin-header {
+    padding: 1.25rem 2.5rem; background: #1a1a2e;
+    border-bottom: 1px solid #3730a3;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .admin-header h2 { font-size: 1.1rem; font-weight: 700; color: #818cf8; }
+  .admin-body { flex: 1; overflow-y: auto; padding: 2rem 2.5rem; display: flex; flex-direction: column; gap: 1.5rem; }
+  .admin-section { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.5rem; }
+  .admin-section h4 { font-size: 0.8rem; font-family: 'DM Mono', monospace; color: #818cf8; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 1rem; }
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+  .info-card { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 0.9rem 1rem; }
+  .info-card .val { font-size: 1.4rem; font-weight: 700; color: var(--accent); }
+  .info-card .lbl { font-family: 'DM Mono', monospace; font-size: 0.68rem; color: var(--muted); margin-top: 2px; }
+  .history-table { width: 100%; border-collapse: collapse; font-family: 'DM Mono', monospace; font-size: 0.75rem; }
+  .history-table th { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 500; }
+  .history-table td { padding: 8px 12px; border-bottom: 1px solid #1a1a1a; color: var(--text); }
+  .history-table tr:last-child td { border-bottom: none; }
+  .history-table tr:hover td { background: rgba(255,255,255,0.02); }
+  .admin-actions { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+  #toast {
+    position: fixed; bottom: 2rem; right: 2rem;
+    background: var(--accent); color: #0d0d0d;
+    padding: 10px 22px; border-radius: 8px; font-weight: 700; font-size: 0.85rem;
+    opacity: 0; transform: translateY(10px); transition: all 0.25s ease;
+    pointer-events: none; z-index: 9999;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+  #toast.err { background: var(--danger); color: white; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Éditeur <span>Excel</span></h1>
+  <div class="header-right">
+    <span id="saveIndicator" class="save-indicator"></span>
+    <button class="btn-admin" onclick="openAdminLogin()">⚙ Admin</button>
+    <span class="badge">v3.0 · BACKEND</span>
+  </div>
+</header>
+
+<div class="toolbar">
+  <span class="toolbar-label">Lignes</span>
+  <button class="btn-primary" onclick="addRow()">＋ Ajouter ligne</button>
+  <button class="btn-danger"  onclick="removeLastRow()">− Retirer ligne</button>
+  <div class="sep"></div>
+  <span class="toolbar-label">Colonnes</span>
+  <button class="btn-secondary" onclick="addColumn()">＋ Ajouter colonne</button>
+  <button class="btn-danger"    onclick="removeLastColumn()">− Retirer colonne</button>
+  <div class="sep"></div>
+  <button class="btn-export" onclick="exportExcel()">⬇ Exporter .xlsx</button>
+</div>
+
+<div class="table-wrapper">
+  <div class="table-container">
+    <table id="dataTable">
+      <thead><tr id="headerRow"></table></thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="statusbar">
+  Lignes : <span id="rowCount">—</span>
+  &nbsp;|&nbsp; Colonnes : <span id="colCount">—</span>
+  &nbsp;|&nbsp; Dernière sauvegarde : <span id="lastEdit">—</span>
+  <div class="status-server">
+    <span class="dot" id="serverDot"></span>
+    <span id="serverStatus">Connexion…</span>
+  </div>
+</div>
+
+<!-- ─── MODAL LOGIN ADMIN ─── -->
+<div class="modal-overlay" id="loginModal">
+  <div class="modal">
+    <h3>🔐 Accès Administrateur</h3>
+    <p>Ce panneau est réservé à l'administrateur. Entrez le mot de passe pour accéder aux données complètes et à l'historique.</p>
+    <label class="field-label">Mot de passe</label>
+    <input class="field-input" type="password" id="adminPwd" placeholder="••••••••" onkeydown="if(event.key==='Enter')doLogin()">
+    <div class="login-error" id="loginError">Mot de passe incorrect.</div>
+    <div class="modal-actions">
+      <button class="btn-muted" onclick="closeModal('loginModal')">Annuler</button>
+      <button class="btn-admin" onclick="doLogin()">Connexion</button>
+    </div>
+  </div>
+</div>
+
+<!-- ─── PANEL ADMIN ─── -->
+<div class="admin-panel" id="adminPanel">
+  <div class="admin-header">
+    <h2>⚙ Panneau Administrateur</h2>
+    <div style="display:flex;gap:0.75rem;align-items:center;">
+      <span id="tokenExpiry" style="font-family:'DM Mono',monospace;font-size:0.72rem;color:#818cf8;"></span>
+      <button class="btn-muted" onclick="closeAdmin()">✕ Fermer</button>
+    </div>
+  </div>
+  <div class="admin-body">
+
+    <!-- Statistiques -->
+    <div class="admin-section">
+      <h4>📊 État actuel du tableau</h4>
+      <div class="info-grid">
+        <div class="info-card"><div class="val" id="a-rows">—</div><div class="lbl">Lignes</div></div>
+        <div class="info-card"><div class="val" id="a-cols">—</div><div class="lbl">Colonnes</div></div>
+        <div class="info-card"><div class="val" id="a-saves">—</div><div class="lbl">Sauvegardes totales</div></div>
+        <div class="info-card"><div class="val" id="a-modified">—</div><div class="lbl">Dernière modification</div></div>
+      </div>
+    </div>
+
+    <!-- Actions admin -->
+    <div class="admin-section">
+      <h4>🛠 Actions</h4>
+      <div class="admin-actions">
+        <button class="btn-export" onclick="adminExportJSON()">⬇ Exporter JSON brut</button>
+        <button class="btn-secondary" onclick="adminRefresh()">↻ Rafraîchir</button>
+        <button class="btn-danger" onclick="adminReset()">⚠ Réinitialiser le tableau</button>
+      </div>
+    </div>
+
+    <!-- Historique -->
+    <div class="admin-section">
+      <h4>📋 Historique des sauvegardes (50 dernières)</h4>
+      <div style="overflow-x:auto;">
+        <table class="history-table">
+          <thead><tr><th>#</th><th>Date / Heure</th><th>IP</th><th>Lignes</th><th>Colonnes</th><th>Navigateur</th></tr></thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+  // ─── CONFIG ──────────────────────────────────────────────────────────────────
+  const API_BASE = '';
+
+  // ─── ÉTAT ────────────────────────────────────────────────────────────────────
+  let columns = ["Nom", "Donnée", "Remarque"];
+  let rows    = Array.from({length: 5}, () => ["", "", ""]);
+  let saveTimer   = null;
+  let adminToken  = null;
+
+  // ─── DÉMARRAGE : charger depuis le serveur ────────────────────────────────────
+  async function init() {
+    try {
+      const res  = await fetch(`${API_BASE}/api/data`);
+      const data = await res.json();
+      columns = data.columns;
+      rows    = data.rows;
+      setServerStatus(true);
+      render();
+      toast("✓ Données chargées depuis le serveur");
+    } catch(e) {
+      setServerStatus(false);
+      render(); // affiche l'état par défaut
+      toast("⚠ Serveur inaccessible — mode hors ligne", true);
+    }
+  }
+
+  function setServerStatus(online) {
+    const dot = document.getElementById('serverDot');
+    const lbl = document.getElementById('serverStatus');
+    dot.className = 'dot ' + (online ? 'online' : 'offline');
+    lbl.textContent = online ? 'Serveur connecté' : 'Hors ligne';
+  }
+
+  // ─── SAUVEGARDE SERVEUR (debounce 800ms) ─────────────────────────────────────
+  function scheduleSave() {
+    showSave('saving', '⟳ Sauvegarde…');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(doSave, 800);
+  }
+
+  async function doSave() {
+    try {
+      const res = await fetch(`${API_BASE}/api/data`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          columns,
+          rows,
+          clientInfo: navigator.userAgent.substring(0, 80)
+        })
+      });
+      const d = await res.json();
+      showSave('saved', '● Sauvegardé');
+      document.getElementById('lastEdit').textContent =
+        new Date(d.savedAt).toLocaleTimeString('fr-FR');
+      setServerStatus(true);
+      setTimeout(() => { document.getElementById('saveIndicator').className = 'save-indicator'; }, 2500);
+    } catch(e) {
+      showSave('error', '⚠ Erreur réseau');
+      setServerStatus(false);
+    }
+  }
+
+  function showSave(cls, txt) {
+    const el = document.getElementById('saveIndicator');
+    el.className = 'save-indicator ' + cls;
+    el.textContent = txt;
+  }
+
+  // ─── RENDU ───────────────────────────────────────────────────────────────────
+  function render() {
+    const hr = document.getElementById("headerRow");
+    const tb = document.getElementById("tableBody");
+    hr.innerHTML = "";
+    columns.forEach((col, ci) => {
+      const th = document.createElement("th");
+      th.innerHTML = `<input class="col-edit" value="${esc(col)}" onchange="renameCol(${ci},this.value)" title="Renommer">
+        <button class="del-col" onclick="deleteColumn(${ci})" title="Supprimer">×</button>`;
+      hr.appendChild(th);
+    });
+    tb.innerHTML = "";
+    rows.forEach((row, ri) => {
+      const tr = document.createElement("tr");
+      columns.forEach((_, ci) => {
+        const td  = document.createElement("td");
+        const last = ci === columns.length - 1;
+        td.innerHTML = `<input class="cell-input" value="${esc(row[ci]||'')}" oninput="updateCell(${ri},${ci},this.value)" placeholder="—">
+          ${last ? `<button class="del-row" onclick="deleteRow(${ri})">✕</button>` : ''}`;
+        tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+    document.getElementById("rowCount").textContent = rows.length;
+    document.getElementById("colCount").textContent = columns.length;
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // ─── ACTIONS TABLEAU ─────────────────────────────────────────────────────────
+  function updateCell(ri, ci, val) { rows[ri][ci] = val; scheduleSave(); }
+  function renameCol(ci, val) { columns[ci] = val.trim() || `Col ${ci+1}`; scheduleSave(); }
+
+  function addRow()          { rows.push(Array(columns.length).fill("")); render(); scheduleSave(); toast("Ligne ajoutée"); }
+  function removeLastRow()   { if(rows.length<=1){toast("Min 1 ligne");return;} rows.pop(); render(); scheduleSave(); toast("Ligne supprimée"); }
+  function deleteRow(ri)     { if(rows.length<=1){toast("Min 1 ligne");return;} rows.splice(ri,1); render(); scheduleSave(); toast("Ligne supprimée"); }
+  function addColumn()       { columns.push(`Colonne ${columns.length+1}`); rows.forEach(r=>r.push("")); render(); scheduleSave(); toast("Colonne ajoutée"); }
+  function removeLastColumn(){ if(columns.length<=1){toast("Min 1 col");return;} columns.pop(); rows.forEach(r=>r.pop()); render(); scheduleSave(); toast("Colonne supprimée"); }
+  function deleteColumn(ci)  { if(columns.length<=1){toast("Min 1 col");return;} columns.splice(ci,1); rows.forEach(r=>r.splice(ci,1)); render(); scheduleSave(); toast("Colonne supprimée"); }
+
+  // ─── EXPORT XLSX ─────────────────────────────────────────────────────────────
+  function exportExcel() {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([columns, ...rows]);
+    ws['!cols'] = columns.map(() => ({ wch: 25 }));
+    XLSX.utils.book_append_sheet(wb, ws, "Données");
+    XLSX.writeFile(wb, "tableau.xlsx");
+    toast("Fichier .xlsx exporté !");
+  }
+
+  // ─── LOGIN ADMIN ─────────────────────────────────────────────────────────────
+  function openAdminLogin() {
+    document.getElementById('adminPwd').value = '';
+    document.getElementById('loginError').style.display = 'none';
+    document.getElementById('loginModal').classList.add('show');
+    setTimeout(() => document.getElementById('adminPwd').focus(), 200);
+  }
+
+  async function doLogin() {
+    const pwd = document.getElementById('adminPwd').value;
+    try {
+      const res  = await fetch(`${API_BASE}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pwd })
+      });
+      if (!res.ok) throw new Error();
+      const d = await res.json();
+      adminToken = d.token;
+      closeModal('loginModal');
+      openAdminPanel();
+    } catch {
+      document.getElementById('loginError').style.display = 'block';
+    }
+  }
+
+  // ─── PANEL ADMIN ─────────────────────────────────────────────────────────────
+  async function openAdminPanel() {
+    document.getElementById('adminPanel').classList.add('show');
+    await adminRefresh();
+    // Affiche l'expiration (3h)
+    const exp = new Date(Date.now() + 3 * 60 * 60 * 1000);
+    document.getElementById('tokenExpiry').textContent =
+      `Session valide jusqu'à ${exp.toLocaleTimeString('fr-FR')}`;
+  }
+
+  function closeAdmin() {
+    document.getElementById('adminPanel').classList.remove('show');
+  }
+
+  async function adminRefresh() {
+    try {
+      const res  = await fetch(`${API_BASE}/api/admin/data`, {
+        headers: { 'Authorization': `Bearer ${adminToken}` }
+      });
+      if (res.status === 401) { toast("Session expirée — reconnectez-vous", true); closeAdmin(); return; }
+      const d = await res.json();
+
+      document.getElementById('a-rows').textContent    = d.rows.length;
+      document.getElementById('a-cols').textContent    = d.columns.length;
+      document.getElementById('a-saves').textContent   = d.history.length;
+      document.getElementById('a-modified').textContent = d.lastModified
+        ? new Date(d.lastModified).toLocaleString('fr-FR') : '—';
+
+      // Historique
+      const tbody = document.getElementById('historyBody');
+      tbody.innerHTML = '';
+      if (d.history.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted);text-align:center;padding:1rem;">Aucune sauvegarde enregistrée</td></tr>';
+      } else {
+        d.history.forEach((h, i) => {
+          const date = new Date(h.savedAt).toLocaleString('fr-FR');
+          const ua   = (h.userAgent || '—').substring(0, 40) + '…';
+          tbody.innerHTML += `<tr>
+            <td style="color:var(--muted)">${i+1}</td>
+            <td>${date}</td>
+            <td>${h.ip || '—'}</td>
+            <td>${h.rows}</td>
+            <td>${h.cols}</td>
+            <td title="${h.userAgent || ''}" style="color:var(--muted)">${ua}</td>
+          </tr>`;
+        });
+      }
+    } catch(e) {
+      toast("Erreur chargement données admin", true);
+    }
+  }
+
+  async function adminExportJSON() {
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/export`, {
+        headers: { 'Authorization': `Bearer ${adminToken}` }
+      });
+      if (!res.ok) { toast('Erreur export', true); return; }
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `export_${new Date().toISOString().slice(0,10)}.json`;
+      a.click();
+      toast('JSON exporté');
+    } catch { toast('Erreur export', true); }
+  }
+
+  async function adminReset() {
+    if (!confirm("Réinitialiser le tableau ? Toutes les données seront effacées.")) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/reset`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${adminToken}` }
+      });
+      if (!res.ok) throw new Error();
+      columns = ["Nom", "Donnée", "Remarque"];
+      rows    = Array.from({length: 5}, () => ["", "", ""]);
+      render();
+      await adminRefresh();
+      toast("Tableau réinitialisé");
+    } catch { toast("Erreur lors de la réinitialisation", true); }
+  }
+
+  // ─── UTILITAIRES ─────────────────────────────────────────────────────────────
+  function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+
+  function toast(msg, isErr = false) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.className = 'show' + (isErr ? ' err' : '');
+    setTimeout(() => t.className = '', 2400);
+  }
+
+  // ─── LANCEMENT ───────────────────────────────────────────────────────────────
+  init();
+</script>
+</body>
+</html>
